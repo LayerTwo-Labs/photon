@@ -4,7 +4,7 @@ use clap::{Parser, Subcommand};
 use http::HeaderMap;
 use jsonrpsee::{core::client::ClientT, http_client::HttpClientBuilder};
 
-use photon::types::{Address, Txid};
+use photon::types::{Address, M6id, Txid};
 use photon_app_rpc_api::RpcClient;
 use tracing_subscriber::layer::SubscriberExt as _;
 
@@ -95,8 +95,12 @@ pub enum Command {
     GetWalletUtxos,
     /// Get the current block count
     GetBlockcount,
+    /// Get withdrawal bundle by M6id
+    GetWithdrawalBundle { m6id: bitcoin::Txid },
     /// Get the height of the latest failed withdrawal bundle
     LatestFailedWithdrawalBundleHeight,
+    /// List the withdrawal bundles this sidechain built, oldest first
+    ListWithdrawalBundles,
     /// List peers
     ListPeers,
     /// List all UTXOs
@@ -260,10 +264,19 @@ where
             let blockcount = rpc_client.getblockcount().await?;
             format!("{blockcount}")
         }
+        Command::GetWithdrawalBundle { m6id } => {
+            let withdrawal_bundle =
+                rpc_client.get_withdrawal_bundle(M6id(m6id)).await?;
+            serde_json::to_string_pretty(&withdrawal_bundle)?
+        }
         Command::LatestFailedWithdrawalBundleHeight => {
             let height =
                 rpc_client.latest_failed_withdrawal_bundle_height().await?;
             serde_json::to_string_pretty(&height)?
+        }
+        Command::ListWithdrawalBundles => {
+            let bundles = rpc_client.list_withdrawal_bundles().await?;
+            serde_json::to_string_pretty(&bundles)?
         }
         Command::ListPeers => {
             let peers = rpc_client.list_peers().await?;

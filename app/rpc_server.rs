@@ -10,7 +10,9 @@ use photon::types::{
     Address, Pointed, PointedOutput, SpentOutput, Txid, WithdrawalBundle,
     net::Peer, wallet::Balance,
 };
-use photon_app_rpc_api::{GetTransactionResponse, RpcServer};
+use photon_app_rpc_api::{
+    GetTransactionResponse, GetWithdrawalBundleResponse, RpcServer,
+};
 use tower_http::{
     cors::CorsLayer,
     request_id::{
@@ -290,6 +292,27 @@ impl RpcServer for RpcServerImpl {
             })
             .await
             .unwrap()
+    }
+
+    async fn get_withdrawal_bundle(
+        &self,
+        m6id: photon::types::M6id,
+    ) -> RpcResult<Option<GetWithdrawalBundleResponse>> {
+        let Some((info, status)) = self
+            .app
+            .node
+            .try_get_withdrawal_bundle(&m6id)
+            .map_err(custom_err)?
+        else {
+            return Ok(None);
+        };
+        Ok(Some(GetWithdrawalBundleResponse { info, status }))
+    }
+
+    async fn list_withdrawal_bundles(
+        &self,
+    ) -> RpcResult<Vec<photon::types::state::KnownWithdrawalBundle>> {
+        self.app.node.known_withdrawal_bundles().map_err(custom_err)
     }
 
     async fn pending_withdrawal_bundle(
