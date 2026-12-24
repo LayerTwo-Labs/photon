@@ -5,9 +5,13 @@ use std::{collections::HashSet, net::SocketAddr};
 use jsonrpsee::{core::RpcResult, proc_macros::rpc};
 use l2l_openapi::open_api;
 use photon_types::{
-    Address, Authorized, BlockHash, MerkleRoot, OutPoint, Output,
+    Address, Authorized, BlockHash, M6id, MerkleRoot, OutPoint, Output,
     OutputContent, Pointed, PointedOutput, SpentOutput, Transaction, Txid,
-    WithdrawalBundle, net::Peer, schema as photon_schema, wallet::Balance,
+    WithdrawalBundle, WithdrawalBundleStatus,
+    net::Peer,
+    schema as photon_schema,
+    state::{KnownWithdrawalBundle, WithdrawalBundleInfo},
+    wallet::Balance,
 };
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -19,6 +23,12 @@ pub struct GetTransactionResponse {
     pub tx: Transaction,
     /// Block hash, if in the active chain
     pub block_hash: Option<BlockHash>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct GetWithdrawalBundleResponse {
+    pub info: WithdrawalBundleInfo,
+    pub status: WithdrawalBundleStatus,
 }
 
 #[open_api(ref_schemas[
@@ -196,6 +206,26 @@ pub trait Rpc {
     #[open_api_method(output_schema(PartialSchema = "schema::OpenApi"))]
     #[method(name = "openapi_schema")]
     async fn openapi_schema(&self) -> RpcResult<utoipa::openapi::OpenApi>;
+
+    /// Get withdrawal bundle by M6id
+    #[open_api_method(output_schema(
+        PartialSchema = "schema::Optional<serde_json::Value>"
+    ))]
+    #[method(name = "get_withdrawal_bundle")]
+    async fn get_withdrawal_bundle(
+        &self,
+        #[open_api_method_arg(schema(PartialSchema = "schema::BitcoinTxid"))]
+        m6id: M6id,
+    ) -> RpcResult<Option<GetWithdrawalBundleResponse>>;
+
+    /// List the withdrawal bundles this sidechain built, oldest first
+    #[open_api_method(output_schema(
+        PartialSchema = "schema::Array<serde_json::Value>"
+    ))]
+    #[method(name = "list_withdrawal_bundles")]
+    async fn list_withdrawal_bundles(
+        &self,
+    ) -> RpcResult<Vec<KnownWithdrawalBundle>>;
 
     /// Get pending withdrawal bundle
     #[open_api_method(output_schema(ToSchema))]

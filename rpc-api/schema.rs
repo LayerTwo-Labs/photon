@@ -7,6 +7,19 @@ use utoipa::{
     openapi::{self, RefOr, Schema},
 };
 
+/// Array of `T`s
+pub struct Array<T>(PhantomData<T>);
+
+impl<T> PartialSchema for Array<T>
+where
+    T: PartialSchema,
+{
+    fn schema() -> RefOr<Schema> {
+        use openapi::schema::ToArray;
+        T::schema().to_array().into()
+    }
+}
+
 pub struct BitcoinTxid;
 
 impl PartialSchema for BitcoinTxid {

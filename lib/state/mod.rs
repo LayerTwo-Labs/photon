@@ -1,9 +1,8 @@
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 
 use fallible_iterator::FallibleIterator as _;
 use futures::Stream;
 use heed::types::SerdeBincode;
-use serde::{Deserialize, Serialize};
 use sneed::{
     DatabaseUnique, RoTxn, RwTxn, UnitKey,
     db::error::{self as db_error, Error as DbError},
@@ -19,7 +18,9 @@ use crate::{
         MerkleRoot, OutPoint, OutPointKey, Output, PointedOutput,
         PointedOutputRef, SpentOutput, Transaction, UtreexoNodeHash,
         UtreexoProof, VERSION, Verify, Version, WithdrawalBundle,
-        WithdrawalBundleStatus, proto::mainchain::TwoWayPegData,
+        WithdrawalBundleStatus,
+        proto::mainchain::TwoWayPegData,
+        state::{KnownWithdrawalBundle, WithdrawalBundleInfo},
     },
     util::Watchable,
 };
@@ -45,20 +46,6 @@ pub struct PrevalidatedBlock {
     /// Precomputed next height to avoid DB read in write txn
     pub next_height: u32,
     pub accumulator_diff: crate::types::AccumulatorDiff,
-}
-
-/// Information we have regarding a withdrawal bundle
-#[derive(Debug, Deserialize, Serialize)]
-enum WithdrawalBundleInfo {
-    /// Withdrawal bundle is known
-    Known(WithdrawalBundle),
-    /// Withdrawal bundle is unknown but unconfirmed / failed
-    Unknown,
-    /// If an unknown withdrawal bundle is confirmed, ALL UTXOs are
-    /// considered spent.
-    UnknownConfirmed {
-        spend_utxos: BTreeMap<OutPoint, Output>,
-    },
 }
 
 #[derive(Clone)]
@@ -221,6 +208,48 @@ impl State {
     }
 
     /// Get the latest failed withdrawal bundle, and the height at which it failed
+    pub fn try_get_withdrawal_bundle(
+        &self,
+        rotxn: &RoTxn,
+        m6id: &M6id,
+    ) -> Result<
+        Option<(WithdrawalBundleInfo, WithdrawalBundleStatus)>,
+        db_error::TryGet,
+    > {
+        let Some((bundle_info, bundle_status)) =
+            self.withdrawal_bundles.try_get(rotxn, m6id)?
+        else {
+            return Ok(None);
+        };
+        Ok(Some((bundle_info, bundle_status.latest().value)))
+    }
+
+    /// The withdrawal bundles this sidechain built, oldest first.
+    pub fn known_withdrawal_bundles(
+        &self,
+        rotxn: &RoTxn,
+    ) -> Result<Vec<KnownWithdrawalBundle>, db_error::Iter> {
+        let mut bundles: Vec<_> = self
+            .withdrawal_bundles
+            .iter(rotxn)?
+            .filter_map(|(m6id, (info, status))| {
+                let WithdrawalBundleInfo::Known(bundle) = info else {
+                    return Ok(None);
+                };
+                let latest = status.latest();
+                Ok(Some(KnownWithdrawalBundle {
+                    m6id,
+                    bundle,
+                    height_created: status.earliest().height,
+                    status: latest.value,
+                    status_height: latest.height,
+                }))
+            })
+            .collect()?;
+        bundles.sort_by_key(|known| (known.height_created, known.m6id.0));
+        Ok(bundles)
+    }
+
     pub fn get_latest_failed_withdrawal_bundle(
         &self,
         rotxn: &RoTxn,
